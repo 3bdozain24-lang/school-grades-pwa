@@ -1,5 +1,5 @@
-const SUPABASE_URL = 'YOUR_SUPABASE_URL';
-const SUPABASE_KEY = 'YOUR_SUPABASE_ANON_KEY';
+const SUPABASE_URL = 'sb_publishable_c7a5YibbxlJsictZt4BF0Q_oCqGry3l';
+const SUPABASE_KEY = 'sb_secret_sMWLL6827aJP1hbnbFbelQ_enMX1F8a';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 let currentUser = JSON.parse(localStorage.getItem('school_user') || 'null');

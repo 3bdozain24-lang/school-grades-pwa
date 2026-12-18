@@ -1,5 +1,5 @@
 const SUPABASE_URL = 'https://svgprixyrtpprmskazcm.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_c7a5YibbxlJsictZt4BF0Q_oCqGry3l';
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InN2Z3ByaXh5cnRwcHJtc2themNtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2MTY3MDUsImV4cCI6MjExMzE5MjcwNX0.KzrTkr8Ydl_0fqDMxlTAnZOoFaSvQMCxVMl0AdWD-yY';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 let currentUser = JSON.parse(localStorage.getItem('school_user') || 'null');

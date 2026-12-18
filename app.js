@@ -3,9 +3,22 @@ const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 let currentUser = JSON.parse(localStorage.getItem('school_user') || 'null');
-let activeAssignments = []; // الفصول والمواد المتاحة للمستخدم الحالي
+let activeAssignments = [];
 
-// تهيئة التاريخ الافتراضي لليوم
+// تعبئة قائمة الأسابيع (1 إلى 18) وتاريخ اليوم
+const weekNames = [
+  'الأسبوع الأول', 'الأسبوع الثاني', 'الأسبوع الثالث', 'الأسبوع الرابع',
+  'الأسبوع الخامس', 'الأسبوع السادس', 'الأسبوع السابع', 'الأسبوع الثامن',
+  'الأسبوع التاسع', 'الأسبوع العاشر', 'الأسبوع الحادي عشر', 'الأسبوع الثاني عشر',
+  'الأسبوع الثالث عشر', 'الأسبوع الرابع عشر', 'الأسبوع الخامس عشر', 'الأسبوع السادس عشر',
+  'الأسبوع السابع عشر', 'الأسبوع الثامن عشر'
+];
+const selWeek = document.getElementById('select-week');
+const repWeek = document.getElementById('rep-week');
+weekNames.forEach((w, idx) => {
+  selWeek.innerHTML += `<option value="${idx + 1}">${w} (${idx + 1})</option>`;
+  repWeek.innerHTML += `<option value="${idx + 1}">${w}</option>`;
+});
 document.getElementById('attendance-date').valueAsDate = new Date();
 
 // ==================== 1. تسجيل الدخول والخروج ====================
@@ -39,17 +52,18 @@ document.getElementById('logout-btn').addEventListener('click', () => {
   location.reload();
 });
 
-// ==================== 2. تهيئة الواجهة حسب الصلاحية ====================
+// ==================== 2. تهيئة الواجهة وعزل صلاحيات الأدمن عن المدرس ====================
 async function initApp() {
   if (!currentUser) return;
   document.getElementById('login-screen').classList.remove('active');
   document.getElementById('app-screen').classList.add('active');
 
   document.getElementById('user-greeting').textContent = `أهلاً، ${currentUser.full_name}`;
-  document.getElementById('user-role-badge').textContent = currentUser.role === 'admin' ? 'مدير النظام (Admin)' : 'معلم';
+  const isAdmin = currentUser.role === 'admin';
+  document.getElementById('user-role-badge').textContent = isAdmin ? 'مدير النظام (Admin)' : 'حساب معلم (فصولي وموادي فقط)';
 
   const nav = document.getElementById('main-nav');
-  if (currentUser.role === 'admin') {
+  if (isAdmin) {
     nav.innerHTML = `
       <button class="active" onclick="switchTab('tab-grading', this)">📝 الرصد والغياب</button>
       <button onclick="switchTab('tab-reports', this)">📊 استخراج الشيتات</button>
@@ -58,26 +72,30 @@ async function initApp() {
     `;
     await loadAdminData();
   } else {
-    nav.innerHTML = `<button class="active" onclick="switchTab('tab-grading', this)">📝 فصولي وموادي</button>`;
+    // إخفاء وحذف تبويبات الأدمن تماماً من واجهة المدرس
+    nav.innerHTML = `<button class="active" onclick="switchTab('tab-grading', this)">📝 رصد درجاتي والغياب</button>`;
+    document.getElementById('tab-reports')?.remove();
+    document.getElementById('tab-admin-setup')?.remove();
+    document.getElementById('tab-teachers')?.remove();
   }
 
   await loadUserAssignments();
 }
 
-function switchTab(tabId, btn) {
+window.switchTab = function(tabId, btn) {
   document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
   document.querySelectorAll('#main-nav button').forEach(b => b.classList.remove('active'));
-  document.getElementById(tabId).classList.add('active');
-  btn.classList.add('active');
-}
+  const target = document.getElementById(tabId);
+  if (target) target.classList.add('active');
+  if (btn) btn.classList.add('active');
+};
 
-// ==================== 3. تحميل الفصول والمواد المتاحة ====================
+// ==================== 3. تحميل الفصول والمواد حسب الدور ====================
 async function loadUserAssignments() {
   const select = document.getElementById('select-assignment');
   select.innerHTML = '';
 
   if (currentUser.role === 'admin') {
-    // الأدمن يرى كل الفصول وكل المواد المرتبطة بنفس الصف
     const { data: classes } = await sb.from('classes').select('id, name, level_id, levels(name, stage)');
     const { data: subjects } = await sb.from('subjects').select('id, name, level_id');
     activeAssignments = [];
@@ -86,12 +104,12 @@ async function loadUserAssignments() {
         activeAssignments.push({
           class_id: c.id,
           subject_id: s.id,
+          stage: c.levels.stage,
           label: `${c.levels.stage} - ${c.levels.name} | فصل (${c.name}) - مادة: ${s.name}`
         });
       });
     });
   } else {
-    // المدرس يرى فقط ما صرح له به الأدمن
     const { data } = await sb
       .from('teacher_permissions')
       .select('class_id, subject_id, classes(name, levels(name, stage)), subjects(name)')
@@ -100,12 +118,14 @@ async function loadUserAssignments() {
     activeAssignments = (data || []).map(item => ({
       class_id: item.class_id,
       subject_id: item.subject_id,
+      stage: item.classes.levels.stage,
       label: `${item.classes.levels.stage} - ${item.classes.levels.name} | فصل (${item.classes.name}) - مادة: ${item.subjects.name}`
     }));
   }
 
   if (activeAssignments.length === 0) {
     select.innerHTML = '<option value="">لا توجد فصول مخصصة لك حالياً</option>';
+    document.getElementById('scores-tbody').innerHTML = '';
     return;
   }
 
@@ -117,55 +137,94 @@ async function loadUserAssignments() {
 }
 
 document.getElementById('select-assignment').addEventListener('change', loadClassStudentsAndData);
-document.getElementById('select-month').addEventListener('change', loadClassStudentsAndData);
+document.getElementById('select-week').addEventListener('change', loadClassStudentsAndData);
 document.getElementById('attendance-date').addEventListener('change', loadClassStudentsAndData);
 
-// التبديل بين رصد الدرجات وتسجيل الغياب
-document.getElementById('btn-mode-scores').addEventListener('click', () => {
-  document.getElementById('scores-panel').classList.remove('hidden');
-  document.getElementById('attendance-panel').classList.add('hidden');
-});
-document.getElementById('btn-mode-attendance').addEventListener('click', () => {
-  document.getElementById('attendance-panel').classList.remove('hidden');
-  document.getElementById('scores-panel').classList.add('hidden');
-});
+// التبديل بين الرصد الأسبوعي / اختبارات الشهور / الغياب
+function setSubPanel(panelId, btnId) {
+  ['scores-panel', 'exams-panel', 'attendance-panel'].forEach(id => document.getElementById(id).classList.add('hidden'));
+  ['btn-mode-scores', 'btn-mode-exams', 'btn-mode-attendance'].forEach(id => {
+    const b = document.getElementById(id);
+    b.classList.remove('btn-primary');
+    b.classList.add('btn-outline');
+  });
+  document.getElementById(panelId).classList.remove('hidden');
+  const activeBtn = document.getElementById(btnId);
+  activeBtn.classList.remove('btn-outline');
+  activeBtn.classList.add('btn-primary');
+}
+document.getElementById('btn-mode-scores').addEventListener('click', () => setSubPanel('scores-panel', 'btn-mode-scores'));
+document.getElementById('btn-mode-exams').addEventListener('click', () => setSubPanel('exams-panel', 'btn-mode-exams'));
+document.getElementById('btn-mode-attendance').addEventListener('click', () => setSubPanel('attendance-panel', 'btn-mode-attendance'));
 
-// ==================== 4. عرض طلاب الفصل ورصد الدرجات والغياب ====================
+// ==================== 4. عرض الطلاب ورصد الدرجات الأسبوعية ====================
 async function loadClassStudentsAndData() {
   const idx = document.getElementById('select-assignment').value;
   if (idx === '' || !activeAssignments[idx]) return;
 
-  const { class_id, subject_id } = activeAssignments[idx];
-  const month = document.getElementById('select-month').value;
+  const { class_id, subject_id, stage } = activeAssignments[idx];
+  const weekNum = Number(document.getElementById('select-week').value);
   const attDate = document.getElementById('attendance-date').value;
+  const isPrimary = stage === 'ابتدائي';
+
+  document.getElementById('weekly-panel-title').textContent = `رصد درجات ${weekNames[weekNum - 1]}`;
+  document.getElementById('stage-max-hint').textContent = isPrimary
+    ? 'توزيع المرحلة الابتدائية: كراسة الواجب (5) + التقييم الأسبوعي (10) + واجب منزلي (5) + المواظبة (5) = المجموع (25)'
+    : 'توزيع المرحلة الإعدادية: كراسة الواجب (10) + التقييم الأسبوعي (20) + المواظبة (10) = المجموع (40)';
+
+  // ضبط رأس الجدول حسب المرحلة (ابتدائي به عمود واجب منزلي، إعدادي بدونه)
+  document.getElementById('scores-thead').innerHTML = isPrimary
+    ? `<tr><th>م</th><th>اسم الطالب</th><th>ك الواجب (5)</th><th>ت أسبوعي (10)</th><th>واجب منزلي (5)</th><th>المواظبة (5)</th><th>المجموع (25)</th></tr>`
+    : `<tr><th>م</th><th>اسم الطالب</th><th>ك الواجب (10)</th><th>ت أسبوعي (20)</th><th>المواظبة (10)</th><th>المجموع (40)</th></tr>`;
 
   const { data: students } = await sb.from('students').select('*').eq('class_id', class_id).order('full_name');
-  const { data: scores } = await sb.from('year_scores').select('*').eq('subject_id', subject_id).eq('month_name', month);
+  const { data: scores } = await sb.from('year_scores').select('*').eq('subject_id', subject_id).eq('week_number', weekNum);
+  const { data: exams } = await sb.from('monthly_exams').select('*').eq('subject_id', subject_id);
   const { data: atts } = await sb.from('attendance_logs').select('*').eq('class_id', class_id).eq('subject_id', subject_id).eq('attendance_date', attDate);
 
   const scoreMap = Object.fromEntries((scores || []).map(s => [s.student_id, s]));
+  const examMap = Object.fromEntries((exams || []).map(e => [e.student_id, e]));
   const attMap = Object.fromEntries((atts || []).map(a => [a.student_id, a.status]));
 
   const scoresTbody = document.getElementById('scores-tbody');
+  const examsTbody = document.getElementById('exams-tbody');
   const attTbody = document.getElementById('attendance-tbody');
   scoresTbody.innerHTML = '';
+  examsTbody.innerHTML = '';
   attTbody.innerHTML = '';
 
   (students || []).forEach((st, i) => {
-    const sc = scoreMap[st.id] || { weekly_eval: 0, homework: 0, behavior: 0, monthly_exam: 0 };
-    const total = Number(sc.weekly_eval) + Number(sc.homework) + Number(sc.behavior) + Number(sc.monthly_exam);
+    const sc = scoreMap[st.id] || { homework_book: 0, weekly_eval: 0, home_assignment: 0, attendance_score: 0 };
+    const total = Number(sc.homework_book) + Number(sc.weekly_eval) + (isPrimary ? Number(sc.home_assignment) : 0) + Number(sc.attendance_score);
 
-    scoresTbody.innerHTML += `
+    scoresTbody.innerHTML += isPrimary
+      ? `<tr data-student-id="${st.id}">
+          <td>${i + 1}</td>
+          <td>${st.full_name}</td>
+          <td><input type="number" step="0.5" max="5" class="score-inp hb" value="${sc.homework_book}" oninput="calcRowTotal(this, true)" /></td>
+          <td><input type="number" step="0.5" max="10" class="score-inp we" value="${sc.weekly_eval}" oninput="calcRowTotal(this, true)" /></td>
+          <td><input type="number" step="0.5" max="5" class="score-inp ha" value="${sc.home_assignment}" oninput="calcRowTotal(this, true)" /></td>
+          <td><input type="number" step="0.5" max="5" class="score-inp at" value="${sc.attendance_score}" oninput="calcRowTotal(this, true)" /></td>
+          <td class="row-total" style="font-weight:bold;color:#1e3a8a">${total}</td>
+        </tr>`
+      : `<tr data-student-id="${st.id}">
+          <td>${i + 1}</td>
+          <td>${st.full_name}</td>
+          <td><input type="number" step="0.5" max="10" class="score-inp hb" value="${sc.homework_book}" oninput="calcRowTotal(this, false)" /></td>
+          <td><input type="number" step="0.5" max="20" class="score-inp we" value="${sc.weekly_eval}" oninput="calcRowTotal(this, false)" /></td>
+          <td><input type="number" step="0.5" max="10" class="score-inp at" value="${sc.attendance_score}" oninput="calcRowTotal(this, false)" /></td>
+          <td class="row-total" style="font-weight:bold;color:#1e3a8a">${total}</td>
+        </tr>`;
+
+    const ex = examMap[st.id] || { exam_1: 0, exam_2: 0 };
+    examsTbody.innerHTML += `
       <tr data-student-id="${st.id}">
         <td>${i + 1}</td>
         <td>${st.full_name}</td>
-        <td><input type="number" step="0.5" class="score-inp weekly" value="${sc.weekly_eval}" oninput="calcRowTotal(this)" /></td>
-        <td><input type="number" step="0.5" class="score-inp hw" value="${sc.homework}" oninput="calcRowTotal(this)" /></td>
-        <td><input type="number" step="0.5" class="score-inp beh" value="${sc.behavior}" oninput="calcRowTotal(this)" /></td>
-        <td><input type="number" step="0.5" class="score-inp exam" value="${sc.monthly_exam}" oninput="calcRowTotal(this)" /></td>
-        <td class="row-total" style="font-weight:bold;color:#1e3a8a">${total}</td>
-      </tr>
-    `;
+        <td><input type="number" step="0.5" max="15" class="score-inp ex1" value="${ex.exam_1}" oninput="calcExamTotal(this)" /></td>
+        <td><input type="number" step="0.5" max="15" class="score-inp ex2" value="${ex.exam_2}" oninput="calcExamTotal(this)" /></td>
+        <td class="ex-total" style="font-weight:bold;color:#15803d">${Number(ex.exam_1) + Number(ex.exam_2)}</td>
+      </tr>`;
 
     const status = attMap[st.id] || 'حاضر';
     attTbody.innerHTML += `
@@ -179,44 +238,70 @@ async function loadClassStudentsAndData() {
             <option value="بعذر" ${status === 'بعذر' ? 'selected' : ''}>بعذر</option>
           </select>
         </td>
-      </tr>
-    `;
+      </tr>`;
   });
 }
 
-function calcRowTotal(inp) {
+window.calcRowTotal = function(inp, isPrimary) {
   const tr = inp.closest('tr');
-  const w = Number(tr.querySelector('.weekly').value || 0);
-  const h = Number(tr.querySelector('.hw').value || 0);
-  const b = Number(tr.querySelector('.beh').value || 0);
-  const e = Number(tr.querySelector('.exam').value || 0);
-  tr.querySelector('.row-total').textContent = w + h + b + e;
-}
+  const hb = Number(tr.querySelector('.hb').value || 0);
+  const we = Number(tr.querySelector('.we').value || 0);
+  const ha = isPrimary ? Number(tr.querySelector('.ha').value || 0) : 0;
+  const at = Number(tr.querySelector('.at').value || 0);
+  tr.querySelector('.row-total').textContent = hb + we + ha + at;
+};
 
-// حفظ جميع الدرجات دفعة واحدة
+window.calcExamTotal = function(inp) {
+  const tr = inp.closest('tr');
+  const e1 = Number(tr.querySelector('.ex1').value || 0);
+  const e2 = Number(tr.querySelector('.ex2').value || 0);
+  tr.querySelector('.ex-total').textContent = e1 + e2;
+};
+
+// حفظ درجات الأسبوع
 document.getElementById('save-all-scores').addEventListener('click', async () => {
   const idx = document.getElementById('select-assignment').value;
   if (idx === '') return;
-  const { subject_id } = activeAssignments[idx];
-  const month_name = document.getElementById('select-month').value;
+  const { subject_id, stage } = activeAssignments[idx];
+  const week_number = Number(document.getElementById('select-week').value);
+  const isPrimary = stage === 'ابتدائي';
 
   const rows = document.querySelectorAll('#scores-tbody tr');
   const payload = Array.from(rows).map(tr => ({
     student_id: tr.dataset.studentId,
     subject_id,
-    month_name,
-    weekly_eval: Number(tr.querySelector('.weekly').value || 0),
-    homework: Number(tr.querySelector('.hw').value || 0),
-    behavior: Number(tr.querySelector('.beh').value || 0),
-    monthly_exam: Number(tr.querySelector('.exam').value || 0),
+    week_number,
+    homework_book: Number(tr.querySelector('.hb').value || 0),
+    weekly_eval: Number(tr.querySelector('.we').value || 0),
+    home_assignment: isPrimary ? Number(tr.querySelector('.ha').value || 0) : 0,
+    attendance_score: Number(tr.querySelector('.at').value || 0),
     updated_by: currentUser.id
   }));
 
-  const { error } = await sb.from('year_scores').upsert(payload, { onConflict: 'student_id,subject_id,month_name' });
-  alert(error ? 'حدث خطأ: ' + error.message : '✅ تم حفظ درجات أعمال السنة بنجاح!');
+  const { error } = await sb.from('year_scores').upsert(payload, { onConflict: 'student_id,subject_id,week_number' });
+  alert(error ? 'خطأ: ' + error.message : `✅ تم حفظ درجات ${weekNames[week_number - 1]} بنجاح!`);
 });
 
-// حفظ الحضور والغياب دفعة واحدة
+// حفظ اختبارات الشهور
+document.getElementById('save-all-exams').addEventListener('click', async () => {
+  const idx = document.getElementById('select-assignment').value;
+  if (idx === '') return;
+  const { subject_id } = activeAssignments[idx];
+
+  const rows = document.querySelectorAll('#exams-tbody tr');
+  const payload = Array.from(rows).map(tr => ({
+    student_id: tr.dataset.studentId,
+    subject_id,
+    exam_1: Number(tr.querySelector('.ex1').value || 0),
+    exam_2: Number(tr.querySelector('.ex2').value || 0),
+    updated_by: currentUser.id
+  }));
+
+  const { error } = await sb.from('monthly_exams').upsert(payload, { onConflict: 'student_id,subject_id' });
+  alert(error ? 'خطأ: ' + error.message : '✅ تم حفظ درجات اختبارات الشهور بنجاح!');
+});
+
+// حفظ الحضور والغياب
 document.getElementById('save-all-attendance').addEventListener('click', async () => {
   const idx = document.getElementById('select-assignment').value;
   if (idx === '') return;
@@ -234,10 +319,10 @@ document.getElementById('save-all-attendance').addEventListener('click', async (
   }));
 
   const { error } = await sb.from('attendance_logs').upsert(payload, { onConflict: 'student_id,subject_id,attendance_date' });
-  alert(error ? 'حدث خطأ: ' + error.message : '✅ تم حفظ كشف الحضور والغياب بنجاح!');
+  alert(error ? 'خطأ: ' + error.message : '✅ تم حفظ كشف الحضور والغياب بنجاح!');
 });
 
-// ==================== 5. وظائف الأدمن (الإعداد، الاستيراد، الصلاحيات، التقارير) ====================
+// ==================== 5. وظائف الأدمن ====================
 async function loadAdminData() {
   const { data: levels } = await sb.from('levels').select('*').order('id');
   const { data: classes } = await sb.from('classes').select('*, levels(name, stage)').order('id');
@@ -268,7 +353,7 @@ async function loadAdminData() {
   `).join('');
 }
 
-document.getElementById('add-level-btn').addEventListener('click', async () => {
+document.getElementById('add-level-btn')?.addEventListener('click', async () => {
   const stage = document.getElementById('new-level-stage').value;
   const name = document.getElementById('new-level-name').value.trim();
   if (!name) return;
@@ -277,7 +362,7 @@ document.getElementById('add-level-btn').addEventListener('click', async () => {
   loadAdminData();
 });
 
-document.getElementById('add-class-btn').addEventListener('click', async () => {
+document.getElementById('add-class-btn')?.addEventListener('click', async () => {
   const level_id = document.getElementById('setup-level-select').value;
   const name = document.getElementById('new-class-name').value.trim();
   if (!name || !level_id) return;
@@ -287,7 +372,7 @@ document.getElementById('add-class-btn').addEventListener('click', async () => {
   loadUserAssignments();
 });
 
-document.getElementById('add-subject-btn').addEventListener('click', async () => {
+document.getElementById('add-subject-btn')?.addEventListener('click', async () => {
   const level_id = document.getElementById('setup-level-select').value;
   const name = document.getElementById('new-subject-name').value.trim();
   if (!name || !level_id) return;
@@ -297,7 +382,7 @@ document.getElementById('add-subject-btn').addEventListener('click', async () =>
   loadUserAssignments();
 });
 
-document.getElementById('add-student-btn').addEventListener('click', async () => {
+document.getElementById('add-student-btn')?.addEventListener('click', async () => {
   const class_id = document.getElementById('student-class-select').value;
   const student_code = document.getElementById('new-student-code').value.trim();
   const full_name = document.getElementById('new-student-name').value.trim();
@@ -307,8 +392,7 @@ document.getElementById('add-student-btn').addEventListener('click', async () =>
   alert('✅ تم تسجيل الطالب');
 });
 
-// استيراد الطلاب من ملف Excel
-document.getElementById('import-students-btn').addEventListener('click', async () => {
+document.getElementById('import-students-btn')?.addEventListener('click', async () => {
   const file = document.getElementById('import-students-file').files[0];
   const class_id = document.getElementById('student-class-select').value;
   if (!file || !class_id) return alert('اختر الفصل وملف الإكسيل أولاً');
@@ -331,8 +415,7 @@ document.getElementById('import-students-btn').addEventListener('click', async (
   alert(error ? error.message : `✅ تم استيراد ${studentsToInsert.length} طالب بنجاح!`);
 });
 
-// إضافة مدرس ومنحه صلاحية
-document.getElementById('add-teacher-btn').addEventListener('click', async () => {
+document.getElementById('add-teacher-btn')?.addEventListener('click', async () => {
   const full_name = document.getElementById('teacher-fullname').value.trim();
   const username = document.getElementById('teacher-username').value.trim();
   const password = document.getElementById('teacher-password').value.trim();
@@ -343,7 +426,7 @@ document.getElementById('add-teacher-btn').addEventListener('click', async () =>
   loadAdminData();
 });
 
-document.getElementById('assign-perm-btn').addEventListener('click', async () => {
+document.getElementById('assign-perm-btn')?.addEventListener('click', async () => {
   const teacher_id = document.getElementById('perm-teacher').value;
   const class_id = document.getElementById('perm-class').value;
   const subject_id = document.getElementById('perm-subject').value;
@@ -352,43 +435,66 @@ document.getElementById('assign-perm-btn').addEventListener('click', async () =>
   loadAdminData();
 });
 
-async function deletePerm(id) {
+window.deletePerm = async function(id) {
   await sb.from('teacher_permissions').delete().eq('id', id);
   loadAdminData();
-}
+};
 
-// ==================== 6. استخراج شيتات Excel للأدمن ====================
-document.getElementById('export-scores-excel').addEventListener('click', async () => {
+// ==================== 6. استخراج شيتات Excel الأسبوعية والتجميعية للأدمن ====================
+document.getElementById('export-scores-excel')?.addEventListener('click', async () => {
   const class_id = document.getElementById('rep-class').value;
   const subject_id = document.getElementById('rep-subject').value;
-  const month = document.getElementById('rep-month').value;
+  const weekFilter = document.getElementById('rep-week').value;
 
   const { data: students } = await sb.from('students').select('*').eq('class_id', class_id).order('full_name');
-  const { data: scores } = await sb.from('year_scores').select('*').eq('subject_id', subject_id).eq('month_name', month);
-  const scoreMap = Object.fromEntries((scores || []).map(s => [s.student_id, s]));
+  let q = sb.from('year_scores').select('*').eq('subject_id', subject_id);
+  if (weekFilter !== 'all') q = q.eq('week_number', Number(weekFilter));
+  const { data: scores } = await q;
+  const { data: exams } = await sb.from('monthly_exams').select('*').eq('subject_id', subject_id);
+  const examMap = Object.fromEntries((exams || []).map(e => [e.student_id, e]));
 
   const sheetData = (students || []).map((st, idx) => {
-    const sc = scoreMap[st.id] || {};
-    return {
-      'م': idx + 1,
-      'كود الطالب': st.student_code || '',
-      'اسم الطالب': st.full_name,
-      'الشهر': month,
-      'التقييم الأسبوعي': sc.weekly_eval || 0,
-      'كراسة الواجب': sc.homework || 0,
-      'السلوك والمواظبة': sc.behavior || 0,
-      'اختبار الشهر': sc.monthly_exam || 0,
-      'المجموع الكلي': sc.total_score || 0
-    };
+    const stScores = (scores || []).filter(s => s.student_id === st.id);
+    const ex = examMap[st.id] || { exam_1: 0, exam_2: 0 };
+
+    if (weekFilter !== 'all') {
+      const sc = stScores[0] || {};
+      return {
+        'م': idx + 1,
+        'كود الطالب': st.student_code || '',
+        'اسم الطالب': st.full_name,
+        'الأسبوع': weekNames[Number(weekFilter) - 1],
+        'كراسة الواجب': sc.homework_book || 0,
+        'التقييم الأسبوعي': sc.weekly_eval || 0,
+        'واجب منزلي': sc.home_assignment || 0,
+        'المواظبة': sc.attendance_score || 0,
+        'مجموع الأسبوع': sc.total_score || 0
+      };
+    } else {
+      const count = stScores.length || 1;
+      const avgWeekly = stScores.reduce((acc, cur) => acc + Number(cur.total_score || 0), 0) / count;
+      const examsTotal = Number(ex.exam_1 || 0) + Number(ex.exam_2 || 0);
+      return {
+        'م': idx + 1,
+        'كود الطالب': st.student_code || '',
+        'اسم الطالب': st.full_name,
+        'عدد الأسابيع المرصودة': stScores.length,
+        'متوسط الأسابيع': Number(avgWeekly.toFixed(2)),
+        'اختبار شهر 1': ex.exam_1 || 0,
+        'اختبار شهر 2': ex.exam_2 || 0,
+        'مجموع الشهور': examsTotal,
+        'الإجمالي النهائي': Number((avgWeekly + examsTotal).toFixed(2))
+      };
+    }
   });
 
   const ws = XLSX.utils.json_to_sheet(sheetData);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'أعمال السنة');
-  XLSX.writeFile(wb, `شيت_أعمال_السنة_${month}.xlsx`);
+  XLSX.writeFile(wb, weekFilter === 'all' ? 'شيت_تجميع_أعمال_السنة.xlsx' : `شيت_الأسبوع_${weekFilter}.xlsx`);
 });
 
-document.getElementById('export-attendance-excel').addEventListener('click', async () => {
+document.getElementById('export-attendance-excel')?.addEventListener('click', async () => {
   const class_id = document.getElementById('rep-class').value;
   const subject_id = document.getElementById('rep-subject').value;
   const dateFilter = document.getElementById('rep-date').value;
@@ -411,5 +517,4 @@ document.getElementById('export-attendance-excel').addEventListener('click', asy
   XLSX.writeFile(wb, `كشف_الحضور_والغياب.xlsx`);
 });
 
-// تشغيل التطبيق تلقائياً إذا كان المستخدم مسجلاً للدخول
 if (currentUser) initApp();

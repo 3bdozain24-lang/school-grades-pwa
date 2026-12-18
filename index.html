@@ -7,9 +7,7 @@
   <link rel="manifest" href="manifest.json" />
   <meta name="theme-color" content="#1e3a8a" />
   <link rel="stylesheet" href="style.css" />
-  <!-- مكتبة Supabase -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <!-- مكتبة SheetJS لاستيراد وتصدير Excel -->
   <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
 </head>
 <body>
@@ -45,44 +43,54 @@
       <button id="logout-btn" class="btn btn-danger btn-sm">خروج</button>
     </header>
 
-    <!-- شريط التنقل السفلي/العلوي المتجاوب -->
+    <!-- شريط التنقل (يظهر للأدمن فقط بأربعة تبويبات، وللمدرس بتبويب فصوله فقط) -->
     <nav id="main-nav" class="nav-tabs"></nav>
 
     <main class="container">
-      <!-- ==================== قسم المدرس (والأدمن أيضاً) ==================== -->
+      <!-- ==================== 1. تبويب الرصد والغياب (للمدرس وللأدمن) ==================== -->
       <div id="tab-grading" class="tab-content active">
         <div class="card filter-bar">
           <div class="grid-3">
             <div class="form-group">
-              <label>الفصل والمادة المتاحة لك</label>
+              <label>الفصل والمادة</label>
               <select id="select-assignment"></select>
             </div>
             <div class="form-group">
-              <label>الشهر / الفترة</label>
-              <select id="select-month">
-                <option value="أكتوبر">أكتوبر</option>
-                <option value="نوفمبر">نوفمبر</option>
-                <option value="ديسمبر">ديسمبر</option>
-                <option value="مارس">مارس</option>
-                <option value="أبريل">أبريل</option>
-              </select>
+              <label>الأسبوع الدراسي (1 إلى 18)</label>
+              <select id="select-week"></select>
             </div>
             <div class="form-group">
-              <label>تاريخ الحضور</label>
+              <label>تاريخ الحضور والغياب</label>
               <input type="date" id="attendance-date" />
             </div>
           </div>
+          <div id="stage-max-hint" class="stage-hint">اختر الفصل والمادة لعرض توزيع الدرجات الأسبوعي</div>
           <div class="mode-switch">
-            <button id="btn-mode-scores" class="btn btn-primary btn-sm">📝 رصد درجات أعمال السنة</button>
-            <button id="btn-mode-attendance" class="btn btn-outline btn-sm">📋 تسجيل الحضور والغياب</button>
+            <button id="btn-mode-scores" class="btn btn-primary btn-sm">📝 رصد الأسبوع</button>
+            <button id="btn-mode-exams" class="btn btn-outline btn-sm">📄 اختبارات الشهور (1 و 2)</button>
+            <button id="btn-mode-attendance" class="btn btn-outline btn-sm">📋 الحضور والغياب اليومي</button>
           </div>
         </div>
 
-        <!-- جدول رصد الدرجات -->
+        <!-- جدول رصد الدرجات الأسبوعية -->
         <div id="scores-panel" class="card">
           <div class="card-header">
-            <h4>رصد درجات أعمال السنة</h4>
-            <button id="save-all-scores" class="btn btn-success">💾 حفظ جميع الدرجات</button>
+            <h4 id="weekly-panel-title">رصد درجات الأسبوع</h4>
+            <button id="save-all-scores" class="btn btn-success">💾 حفظ درجات الأسبوع</button>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead id="scores-thead"></thead>
+              <tbody id="scores-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- جدول اختبارات الشهور -->
+        <div id="exams-panel" class="card hidden">
+          <div class="card-header">
+            <h4>رصد اختبارات الشهور (اختبار 1 و اختبار 2)</h4>
+            <button id="save-all-exams" class="btn btn-success">💾 حفظ اختبارات الشهور</button>
           </div>
           <div class="table-responsive">
             <table class="data-table">
@@ -90,14 +98,12 @@
                 <tr>
                   <th>م</th>
                   <th>اسم الطالب</th>
-                  <th>تقييم أسبوعي</th>
-                  <th>كراسة الواجب</th>
-                  <th>السلوك</th>
-                  <th>اختبار الشهر</th>
-                  <th>المجموع</th>
+                  <th>اختبار شهر 1 (من 15)</th>
+                  <th>اختبار شهر 2 (من 15)</th>
+                  <th>مجموع الاختبارين</th>
                 </tr>
               </thead>
-              <tbody id="scores-tbody"></tbody>
+              <tbody id="exams-tbody"></tbody>
             </table>
           </div>
         </div>
@@ -123,10 +129,10 @@
         </div>
       </div>
 
-      <!-- ==================== قسم التقارير واستخراج الشيتات (للأدمن) ==================== -->
+      <!-- ==================== 2. تبويب استخراج الشيتات (للأدمن فقط) ==================== -->
       <div id="tab-reports" class="tab-content">
         <div class="card">
-          <h4>📊 استخراج شيتات Excel (الدرجات / الغياب)</h4>
+          <h4>📊 استخراج شيتات Excel الرسمية (الدرجات / الغياب)</h4>
           <div class="grid-3">
             <div class="form-group">
               <label>الصف الدراسي</label>
@@ -143,17 +149,13 @@
           </div>
           <div class="grid-2 mt-1">
             <div class="form-group">
-              <label>الشهر (للدرجات)</label>
-              <select id="rep-month">
-                <option value="أكتوبر">أكتوبر</option>
-                <option value="نوفمبر">نوفمبر</option>
-                <option value="ديسمبر">ديسمبر</option>
-                <option value="مارس">مارس</option>
-                <option value="أبريل">أبريل</option>
+              <label>تصفية الدرجات حسب الأسبوع</label>
+              <select id="rep-week">
+                <option value="all">تجميع كل الأسابيع (1 إلى 18) + المتوسط + الشهور</option>
               </select>
             </div>
             <div class="form-group">
-              <label>التاريخ (للغياب - اتركه فارغاً لكل الأيام)</label>
+              <label>تاريخ الغياب (اتركه فارغاً لتصدير السجل الكامل)</label>
               <input type="date" id="rep-date" />
             </div>
           </div>
@@ -164,17 +166,16 @@
         </div>
       </div>
 
-      <!-- ==================== قسم إدارة المدرسة والطلاب (للأدمن) ==================== -->
+      <!-- ==================== 3. تبويب الفصول والطلاب (للأدمن فقط) ==================== -->
       <div id="tab-admin-setup" class="tab-content">
         <div class="grid-2">
-          <!-- إضافة صف وفصل ومادة -->
           <div class="card">
             <h4>🏫 إعداد الصفوف والفصول والمواد</h4>
             <div class="form-group">
-              <label>المرحلة</label>
+              <label>المرحلة التعليمية</label>
               <select id="new-level-stage">
-                <option value="ابتدائي">ابتدائي</option>
-                <option value="إعدادي">إعدادي</option>
+                <option value="ابتدائي">ابتدائي (واجبات 5 + تقييم 10 + منزلي 5 + مواظبة 5 = 25)</option>
+                <option value="إعدادي">إعدادي (واجبات 10 + تقييم 20 + مواظبة 10 = 40)</option>
               </select>
             </div>
             <div class="inline-form">
@@ -183,7 +184,7 @@
             </div>
             <hr />
             <div class="form-group">
-              <label>اختر الصف لإضافة فصل أو مادة</label>
+              <label>اختر الصف لإضافة فصل أو مادة له</label>
               <select id="setup-level-select"></select>
             </div>
             <div class="inline-form">
@@ -191,12 +192,11 @@
               <button id="add-class-btn" class="btn btn-primary">إضافة فصل</button>
             </div>
             <div class="inline-form mt-1">
-              <input type="text" id="new-subject-name" placeholder="اسم المادة (مثلاً: رياضيات)" />
+              <input type="text" id="new-subject-name" placeholder="اسم المادة (مثلاً: لغة عربية)" />
               <button id="add-subject-btn" class="btn btn-primary">إضافة مادة</button>
             </div>
           </div>
 
-          <!-- تسجيل الطلاب يدوياً أو من Excel -->
           <div class="card">
             <h4>👨‍🎓 تسجيل الطلاب (يدوي أو استيراد Excel)</h4>
             <div class="form-group">
@@ -204,30 +204,30 @@
               <select id="student-class-select"></select>
             </div>
             <div class="inline-form">
-              <input type="text" id="new-student-code" placeholder="الكود (اختياري)" style="max-width:110px" />
+              <input type="text" id="new-student-code" placeholder="الكود" style="max-width:100px" />
               <input type="text" id="new-student-name" placeholder="اسم الطالب رباعي" />
               <button id="add-student-btn" class="btn btn-success">إضافة</button>
             </div>
             <hr />
-            <label>أو رفع ملف Excel يحتوي على عمود (اسم الطالب):</label>
+            <label>أو استيراد قائمة طلاب من ملف Excel (عمود: الاسم أو اسم الطالب):</label>
             <input type="file" id="import-students-file" accept=".xlsx,.xls" class="mt-1" />
             <button id="import-students-btn" class="btn btn-primary w-100 mt-1">📤 استيراد الطلاب للفصل المحدد</button>
           </div>
         </div>
       </div>
 
-      <!-- ==================== قسم المدرسين والصلاحيات (للأدمن) ==================== -->
+      <!-- ==================== 4. تبويب المدرسين والصلاحيات (للأدمن فقط) ==================== -->
       <div id="tab-teachers" class="tab-content">
         <div class="grid-2">
           <div class="card">
             <h4>👨‍🏫 إضافة حساب مدرس جديد</h4>
             <div class="form-group">
               <label>الاسم الكامل للمدرس</label>
-              <input type="text" id="teacher-fullname" placeholder="أ/ محمد أحمد" />
+              <input type="text" id="teacher-fullname" placeholder="أ/ محمود علي" />
             </div>
             <div class="form-group">
               <label>اسم المستخدم للدخول</label>
-              <input type="text" id="teacher-username" placeholder="mohamed" />
+              <input type="text" id="teacher-username" placeholder="mahmoud" />
             </div>
             <div class="form-group">
               <label>كلمة المرور</label>

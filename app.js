@@ -4,6 +4,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 let currentUser = JSON.parse(localStorage.getItem('school_user') || 'null');
 let activeAssignments = [];
+let allClassesCache = [];
 
 // تعبئة قائمة الأسابيع (1 إلى 18) وتاريخ اليوم
 const weekNames = [
@@ -52,7 +53,7 @@ document.getElementById('logout-btn').addEventListener('click', () => {
   location.reload();
 });
 
-// ==================== 2. تهيئة الواجهة وعزل صلاحيات الأدمن عن المدرس ====================
+// ==================== 2. تهيئة الواجهة وعزل الصلاحيات ====================
 async function initApp() {
   if (!currentUser) return;
   document.getElementById('login-screen').classList.remove('active');
@@ -77,6 +78,11 @@ async function initApp() {
     document.getElementById('tab-reports')?.remove();
     document.getElementById('tab-admin-setup')?.remove();
     document.getElementById('tab-teachers')?.remove();
+
+    // تطبيق الصلاحيات المرنة للمدرس
+    if (currentUser.can_grade === false) document.getElementById('btn-mode-scores')?.classList.add('hidden');
+    if (currentUser.can_exams === false) document.getElementById('btn-mode-exams')?.classList.add('hidden');
+    if (currentUser.can_attendance === false) document.getElementById('btn-mode-attendance')?.classList.add('hidden');
   }
 
   await loadUserAssignments();
@@ -140,7 +146,6 @@ document.getElementById('select-assignment').addEventListener('change', loadClas
 document.getElementById('select-week').addEventListener('change', loadClassStudentsAndData);
 document.getElementById('attendance-date').addEventListener('change', loadClassStudentsAndData);
 
-// التبديل بين الرصد الأسبوعي / اختبارات الشهور / الغياب
 function setSubPanel(panelId, btnId) {
   ['scores-panel', 'exams-panel', 'attendance-panel'].forEach(id => document.getElementById(id).classList.add('hidden'));
   ['btn-mode-scores', 'btn-mode-exams', 'btn-mode-attendance'].forEach(id => {
@@ -172,7 +177,6 @@ async function loadClassStudentsAndData() {
     ? 'توزيع المرحلة الابتدائية: كراسة الواجب (5) + التقييم الأسبوعي (10) + واجب منزلي (5) + المواظبة (5) = المجموع (25)'
     : 'توزيع المرحلة الإعدادية: كراسة الواجب (10) + التقييم الأسبوعي (20) + المواظبة (10) = المجموع (40)';
 
-  // ضبط رأس الجدول حسب المرحلة (ابتدائي به عمود واجب منزلي، إعدادي بدونه)
   document.getElementById('scores-thead').innerHTML = isPrimary
     ? `<tr><th>م</th><th>اسم الطالب</th><th>ك الواجب (5)</th><th>ت أسبوعي (10)</th><th>واجب منزلي (5)</th><th>المواظبة (5)</th><th>المجموع (25)</th></tr>`
     : `<tr><th>م</th><th>اسم الطالب</th><th>ك الواجب (10)</th><th>ت أسبوعي (20)</th><th>المواظبة (10)</th><th>المجموع (40)</th></tr>`;
@@ -322,35 +326,72 @@ document.getElementById('save-all-attendance').addEventListener('click', async (
   alert(error ? 'خطأ: ' + error.message : '✅ تم حفظ كشف الحضور والغياب بنجاح!');
 });
 
-// ==================== 5. وظائف الأدمن ====================
+// ==================== 5. وظائف الأدمن والتعديلات الكاملة ====================
 async function loadAdminData() {
   const { data: levels } = await sb.from('levels').select('*').order('id');
   const { data: classes } = await sb.from('classes').select('*, levels(name, stage)').order('id');
   const { data: subjects } = await sb.from('subjects').select('*, levels(name)').order('id');
-  const { data: teachers } = await sb.from('app_users').select('*').eq('role', 'teacher');
+  const { data: teachers } = await sb.from('app_users').select('*').eq('role', 'teacher').order('full_name');
   const { data: perms } = await sb.from('teacher_permissions').select('id, app_users(full_name), classes(name, levels(name)), subjects(name)');
+
+  allClassesCache = classes || [];
 
   const levelOptions = (levels || []).map(l => `<option value="${l.id}">${l.stage} - ${l.name}</option>`).join('');
   document.getElementById('setup-level-select').innerHTML = levelOptions;
   document.getElementById('rep-level').innerHTML = levelOptions;
 
-  const classOptions = (classes || []).map(c => `<option value="${c.id}">${c.levels.stage} - ${c.levels.name} (${c.name})</option>`).join('');
+  const classOptions = allClassesCache.map(c => `<option value="${c.id}">${c.levels.stage} - ${c.levels.name} (${c.name})</option>`).join('');
   document.getElementById('student-class-select').innerHTML = classOptions;
   document.getElementById('perm-class').innerHTML = classOptions;
   document.getElementById('rep-class').innerHTML = classOptions;
+  document.getElementById('manage-students-class-filter').innerHTML = classOptions;
 
   const subOptions = (subjects || []).map(s => `<option value="${s.id}">${s.name} (${s.levels.name})</option>`).join('');
   document.getElementById('perm-subject').innerHTML = subOptions;
   document.getElementById('rep-subject').innerHTML = subOptions;
+
+  // قائمة إدارة المواد (تعديل / حذف)
+  document.getElementById('subjects-manage-list').innerHTML = (subjects || []).map(s => `
+    <div class="perm-item">
+      <span>${s.name} (${s.levels?.name || ''})</span>
+      <div style="display:flex; gap:5px;">
+        <button class="btn btn-primary btn-sm" onclick="editSubject(${s.id}, '${s.name}')">تعديل</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteSubject(${s.id})">حذف</button>
+      </div>
+    </div>
+  `).join('');
 
   document.getElementById('perm-teacher').innerHTML = (teachers || []).map(t => `<option value="${t.id}">${t.full_name} (${t.username})</option>`).join('');
 
   document.getElementById('permissions-list').innerHTML = (perms || []).map(p => `
     <div class="perm-item">
       <span><b>${p.app_users.full_name}</b> ← ${p.classes.levels.name} (${p.classes.name}) - ${p.subjects.name}</span>
-      <button class="btn btn-danger btn-sm" onclick="deletePerm(${p.id})">حذف</button>
+      <button class="btn btn-danger btn-sm" onclick="deletePerm(${p.id})">سحب</button>
     </div>
   `).join('');
+
+  document.getElementById('manage-teachers-tbody').innerHTML = (teachers || []).map(t => `
+    <tr data-tid="${t.id}">
+      <td><input type="text" class="t-name" value="${t.full_name}" style="min-width:130px;" /></td>
+      <td><input type="text" class="t-user" value="${t.username}" style="min-width:95px;" /></td>
+      <td><input type="text" class="t-pass" value="${t.password}" style="min-width:85px;" /></td>
+      <td style="font-size:12px; white-space:nowrap;">
+        <label><input type="checkbox" class="t-cg" ${t.can_grade !== false ? 'checked' : ''} style="width:auto;" /> أسبوعي</label>
+        <label><input type="checkbox" class="t-ce" ${t.can_exams !== false ? 'checked' : ''} style="width:auto;" /> شهور</label>
+        <label><input type="checkbox" class="t-ca" ${t.can_attendance !== false ? 'checked' : ''} style="width:auto;" /> غياب</label>
+        <label><input type="checkbox" class="t-cx" ${t.can_export ? 'checked' : ''} style="width:auto;" /> تصدير</label>
+      </td>
+      <td>
+        <select class="t-act" style="width:85px;">
+          <option value="true" ${t.is_active ? 'selected' : ''}>مفعل</option>
+          <option value="false" ${!t.is_active ? 'selected' : ''}>موقوف</option>
+        </select>
+      </td>
+      <td><button class="btn btn-success btn-sm" onclick="saveTeacherEdit(this)">حفظ</button></td>
+    </tr>
+  `).join('');
+
+  loadManageStudents();
 }
 
 document.getElementById('add-level-btn')?.addEventListener('click', async () => {
@@ -382,6 +423,21 @@ document.getElementById('add-subject-btn')?.addEventListener('click', async () =
   loadUserAssignments();
 });
 
+window.editSubject = async function(id, oldName) {
+  const newName = prompt('أدخل الاسم الجديد للمادة:', oldName);
+  if (!newName || !newName.trim()) return;
+  await sb.from('subjects').update({ name: newName.trim() }).eq('id', id);
+  loadAdminData();
+  loadUserAssignments();
+};
+
+window.deleteSubject = async function(id) {
+  if (!confirm('هل أنت متأكد من حذف هذه المادة؟')) return;
+  await sb.from('subjects').delete().eq('id', id);
+  loadAdminData();
+  loadUserAssignments();
+};
+
 document.getElementById('add-student-btn')?.addEventListener('click', async () => {
   const class_id = document.getElementById('student-class-select').value;
   const student_code = document.getElementById('new-student-code').value.trim();
@@ -390,6 +446,7 @@ document.getElementById('add-student-btn')?.addEventListener('click', async () =
   await sb.from('students').insert({ class_id, student_code, full_name });
   document.getElementById('new-student-name').value = '';
   alert('✅ تم تسجيل الطالب');
+  loadManageStudents();
 });
 
 document.getElementById('import-students-btn')?.addEventListener('click', async () => {
@@ -413,18 +470,95 @@ document.getElementById('import-students-btn')?.addEventListener('click', async 
   if (studentsToInsert.length === 0) return alert('لم يتم العثور على أسماء طلاب في الملف');
   const { error } = await sb.from('students').insert(studentsToInsert);
   alert(error ? error.message : `✅ تم استيراد ${studentsToInsert.length} طالب بنجاح!`);
+  loadManageStudents();
 });
+
+document.getElementById('manage-students-class-filter')?.addEventListener('change', loadManageStudents);
+
+async function loadManageStudents() {
+  const class_id = document.getElementById('manage-students-class-filter')?.value;
+  if (!class_id) return;
+
+  const { data: students } = await sb.from('students').select('*').eq('class_id', class_id).order('full_name');
+  const tbody = document.getElementById('manage-students-tbody');
+  if (!tbody) return;
+
+  tbody.innerHTML = (students || []).map((st, idx) => {
+    const classOpts = allClassesCache.map(c =>
+      `<option value="${c.id}" ${c.id === st.class_id ? 'selected' : ''}>${c.levels.stage} - ${c.levels.name} (${c.name})</option>`
+    ).join('');
+
+    return `
+      <tr data-sid="${st.id}">
+        <td>${idx + 1}</td>
+        <td><input type="text" class="s-name" value="${st.full_name}" style="min-width:170px;" /></td>
+        <td><input type="text" class="s-code" value="${st.student_code || ''}" style="width:90px;" /></td>
+        <td><select class="s-class" style="min-width:180px;">${classOpts}</select></td>
+        <td style="white-space:nowrap;">
+          <button class="btn btn-success btn-sm" onclick="saveStudentEdit(this)">حفظ / نقل</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteStudent('${st.id}')">حذف</button>
+        </td>
+      </tr>`;
+  }).join('');
+}
+
+window.saveStudentEdit = async function(btn) {
+  const tr = btn.closest('tr');
+  const id = tr.dataset.sid;
+  const full_name = tr.querySelector('.s-name').value.trim();
+  const student_code = tr.querySelector('.s-code').value.trim();
+  const class_id = Number(tr.querySelector('.s-class').value);
+
+  const { error } = await sb.from('students').update({ full_name, student_code, class_id }).eq('id', id);
+  if (error) return alert('خطأ: ' + error.message);
+  alert('✅ تم حفظ بيانات الطالب ونقله بنجاح!');
+  loadManageStudents();
+};
+
+window.deleteStudent = async function(id) {
+  if (!confirm('هل تريد حذف هذا الطالب؟')) return;
+  await sb.from('students').delete().eq('id', id);
+  loadManageStudents();
+};
 
 document.getElementById('add-teacher-btn')?.addEventListener('click', async () => {
   const full_name = document.getElementById('teacher-fullname').value.trim();
   const username = document.getElementById('teacher-username').value.trim();
   const password = document.getElementById('teacher-password').value.trim();
+  const can_grade = document.getElementById('t-can-grade').checked;
+  const can_exams = document.getElementById('t-can-exams').checked;
+  const can_attendance = document.getElementById('t-can-att').checked;
+  const can_export = document.getElementById('t-can-exp').checked;
+
   if (!full_name || !username || !password) return;
-  const { error } = await sb.from('app_users').insert({ full_name, username, password, role: 'teacher' });
+  const { error } = await sb.from('app_users').insert({
+    full_name, username, password, role: 'teacher',
+    can_grade, can_exams, can_attendance, can_export
+  });
   if (error) return alert('خطأ: ' + error.message);
-  alert('✅ تم إنشاء حساب المدرس');
+  alert('✅ تم إنشاء حساب المدرس بالصلاحيات المحددة');
   loadAdminData();
 });
+
+window.saveTeacherEdit = async function(btn) {
+  const tr = btn.closest('tr');
+  const id = tr.dataset.tid;
+  const payload = {
+    full_name: tr.querySelector('.t-name').value.trim(),
+    username: tr.querySelector('.t-user').value.trim(),
+    password: tr.querySelector('.t-pass').value.trim(),
+    can_grade: tr.querySelector('.t-cg').checked,
+    can_exams: tr.querySelector('.t-ce').checked,
+    can_attendance: tr.querySelector('.t-ca').checked,
+    can_export: tr.querySelector('.t-cx').checked,
+    is_active: tr.querySelector('.t-act').value === 'true'
+  };
+
+  const { error } = await sb.from('app_users').update(payload).eq('id', id);
+  if (error) return alert('خطأ: ' + error.message);
+  alert('✅ تم تحديث بيانات وصلاحيات المدرس بنجاح!');
+  loadAdminData();
+};
 
 document.getElementById('assign-perm-btn')?.addEventListener('click', async () => {
   const teacher_id = document.getElementById('perm-teacher').value;

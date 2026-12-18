@@ -1,0 +1,15 @@
+{
+  "name": "نظام أعمال السنة والحضور والغياب",
+  "short_name": "أعمال السنة",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f1f5f9",
+  "theme_color": "#1e3a8a",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/2997/2997235.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

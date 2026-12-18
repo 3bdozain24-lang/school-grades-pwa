@@ -1,4 +1,4 @@
-const SUPABASE_URL = 'https://svgprixyrtpprmskazcm.supabase.co/rest/v1/';
+const SUPABASE_URL = 'https://svgprixyrtpprmskazcm.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_c7a5YibbxlJsictZt4BF0Q_oCqGry3l';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 

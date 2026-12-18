@@ -43,7 +43,7 @@
       <button id="logout-btn" class="btn btn-danger btn-sm">خروج</button>
     </header>
 
-    <!-- شريط التنقل (يظهر للأدمن فقط بأربعة تبويبات، وللمدرس بتبويب فصوله فقط) -->
+    <!-- شريط التنقل -->
     <nav id="main-nav" class="nav-tabs"></nav>
 
     <main class="container">
@@ -166,11 +166,12 @@
         </div>
       </div>
 
-      <!-- ==================== 3. تبويب الفصول والطلاب (للأدمن فقط) ==================== -->
+      <!-- ==================== 3. تبويب الفصول والمواد والطلاب (للأدمن فقط) ==================== -->
       <div id="tab-admin-setup" class="tab-content">
         <div class="grid-2">
+          <!-- إدارة الصفوف والفصول والمواد -->
           <div class="card">
-            <h4>🏫 إعداد الصفوف والفصول والمواد</h4>
+            <h4>🏫 إعداد وتعديل الصفوف والفصول والمواد</h4>
             <div class="form-group">
               <label>المرحلة التعليمية</label>
               <select id="new-level-stage">
@@ -195,10 +196,15 @@
               <input type="text" id="new-subject-name" placeholder="اسم المادة (مثلاً: لغة عربية)" />
               <button id="add-subject-btn" class="btn btn-primary">إضافة مادة</button>
             </div>
+
+            <hr />
+            <h5>📋 قائمة المواد الحالية (تعديل / حذف)</h5>
+            <div id="subjects-manage-list"></div>
           </div>
 
+          <!-- تسجيل واستيراد الطلاب -->
           <div class="card">
-            <h4>👨‍🎓 تسجيل الطلاب (يدوي أو استيراد Excel)</h4>
+            <h4>👨‍🎓 تسجيل واستيراد الطلاب</h4>
             <div class="form-group">
               <label>اختر الفصل المستهدف</label>
               <select id="student-class-select"></select>
@@ -209,9 +215,31 @@
               <button id="add-student-btn" class="btn btn-success">إضافة</button>
             </div>
             <hr />
-            <label>أو استيراد قائمة طلاب من ملف Excel (عمود: الاسم أو اسم الطالب):</label>
+            <label>أو استيراد قائمة طلاب من ملف Excel:</label>
             <input type="file" id="import-students-file" accept=".xlsx,.xls" class="mt-1" />
             <button id="import-students-btn" class="btn btn-primary w-100 mt-1">📤 استيراد الطلاب للفصل المحدد</button>
+          </div>
+        </div>
+
+        <!-- جدول عرض وتعديل ونقل الطلاب -->
+        <div class="card mt-1">
+          <div class="card-header">
+            <h4>🔄 تعديل ونقل الطلاب بين الفصول</h4>
+            <select id="manage-students-class-filter" style="max-width:260px;"></select>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>م</th>
+                  <th>اسم الطالب</th>
+                  <th>الكود</th>
+                  <th>الفصل الحالي (اختر فصلاً لنقله)</th>
+                  <th>إجراءات</th>
+                </tr>
+              </thead>
+              <tbody id="manage-students-tbody"></tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -219,6 +247,7 @@
       <!-- ==================== 4. تبويب المدرسين والصلاحيات (للأدمن فقط) ==================== -->
       <div id="tab-teachers" class="tab-content">
         <div class="grid-2">
+          <!-- إضافة مدرس جديد -->
           <div class="card">
             <h4>👨‍🏫 إضافة حساب مدرس جديد</h4>
             <div class="form-group">
@@ -233,11 +262,21 @@
               <label>كلمة المرور</label>
               <input type="text" id="teacher-password" placeholder="123456" />
             </div>
+            <div class="form-group">
+              <label>الصلاحيات المسموح بها للمدرس:</label>
+              <div style="display:flex; flex-wrap:wrap; gap:10px; font-size:13px;">
+                <label style="display:flex; align-items:center; gap:4px;"><input type="checkbox" id="t-can-grade" checked style="width:auto;" /> رصد أسبوعي</label>
+                <label style="display:flex; align-items:center; gap:4px;"><input type="checkbox" id="t-can-exams" checked style="width:auto;" /> اختبارات الشهور</label>
+                <label style="display:flex; align-items:center; gap:4px;"><input type="checkbox" id="t-can-att" checked style="width:auto;" /> الحضور والغياب</label>
+                <label style="display:flex; align-items:center; gap:4px;"><input type="checkbox" id="t-can-exp" style="width:auto;" /> تصدير Excel</label>
+              </div>
+            </div>
             <button id="add-teacher-btn" class="btn btn-primary w-100">إنشاء حساب المدرس</button>
           </div>
 
+          <!-- منح صلاحية فصل ومادة لمدرس -->
           <div class="card">
-            <h4>🔑 منح صلاحية فصل ومادة لمدرس</h4>
+            <h4>🔑 إسناد أو سحب فصل ومادة من مدرس</h4>
             <div class="form-group">
               <label>اختر المدرس</label>
               <select id="perm-teacher"></select>
@@ -250,8 +289,28 @@
               <label>اختر المادة</label>
               <select id="perm-subject"></select>
             </div>
-            <button id="assign-perm-btn" class="btn btn-success w-100">منح الصلاحية</button>
+            <button id="assign-perm-btn" class="btn btn-success w-100">إسناد الفصل والمادة للمدرس</button>
             <div id="permissions-list" class="mt-1"></div>
+          </div>
+        </div>
+
+        <!-- جدول تعديل حسابات وصلاحيات المدرسين -->
+        <div class="card mt-1">
+          <h4>✏️ قائمة المدرسين وتعديل صلاحياتهم وبياناتهم</h4>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>الاسم</th>
+                  <th>اسم المستخدم</th>
+                  <th>كلمة المرور</th>
+                  <th>الصلاحيات (أسبوعي / شهور / غياب / تصدير)</th>
+                  <th>الحالة</th>
+                  <th>حفظ</th>
+                </tr>
+              </thead>
+              <tbody id="manage-teachers-tbody"></tbody>
+            </table>
           </div>
         </div>
       </div>
